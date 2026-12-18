@@ -1,0 +1,71 @@
+name: Build Samsung Camera for POCO C71
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'source/Samsung_Camera_source.part*'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source parts
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools and Apktool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apktool
+          sdkmanager "build-tools;35.0.0" "platform-tools"
+          apktool --version
+
+      - name: Reassemble source archive
+        run: |
+          cat source/Samsung_Camera_source.part* > Samsung_Camera_source.zip
+          unzip -t Samsung_Camera_source.zip
+          unzip -q Samsung_Camera_source.zip
+          test -d Samsung_Camera-1.10/decompiled
+
+      - name: Create temporary test signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Rebuild, align and sign
+        working-directory: Samsung_Camera-1.10
+        env:
+          ANDROID_KEYSTORE_PASS: pass:android
+          ANDROID_KEY_PASS: pass:android
+          ANDROID_KEY_ALIAS: androiddebugkey
+        run: |
+          export ANDROID_DEBUG_KEYSTORE="$HOME/.android/debug.keystore"
+          python3 scripts/build_and_install.py
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify SamsungCameraS24_signed.apk
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SamsungCamera-POCO-C71-test-build
+          path: Samsung_Camera-1.10/SamsungCameraS24_signed.apk
+          if-no-files-found: error
+          retention-days: 14
